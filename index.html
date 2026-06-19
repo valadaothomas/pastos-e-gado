@@ -1,0 +1,308 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Mapa de pastos — gado por categoria</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Saira+Condensed:wght@500;600;700&family=IBM+Plex+Mono:wght@500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css">
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<style>
+  :root{
+    --bg:#16110d; --bg2:#1d1712; --surface:#241c16; --surface2:#2b221b;
+    --line:#3a2f25; --line-soft:#2c241d;
+    --ink:#f2ebe1; --ink-dim:#b6a896; --ink-faint:#7e7263;
+    --macho:#e8a23a; --femea:#4fa89e; --ok:#6fbf73; --warn:#d9714a;
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%}
+  body{background:var(--bg);color:var(--ink);font-family:"IBM Plex Sans",system-ui,sans-serif;font-size:14px;line-height:1.5;display:flex;flex-direction:column}
+  .mono{font-family:"IBM Plex Mono",monospace;font-variant-numeric:tabular-nums}
+  b{font-weight:600}
+  header{padding:15px 20px 13px;border-bottom:1px solid var(--line);background:var(--bg2)}
+  .htop{display:flex;align-items:baseline;gap:14px;flex-wrap:wrap}
+  .eyebrow{font-family:"IBM Plex Mono",monospace;font-size:10.5px;letter-spacing:.2em;text-transform:uppercase;color:var(--macho)}
+  h1{font-family:"Saira Condensed",sans-serif;font-weight:700;text-transform:uppercase;font-size:clamp(22px,4vw,30px);line-height:1;margin:0}
+  .status{display:inline-flex;align-items:center;gap:8px;font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--ink-dim);margin-left:auto}
+  .led{width:8px;height:8px;border-radius:50%;background:var(--macho);box-shadow:0 0 0 3px rgba(232,162,58,.18)}
+  .led.ok{background:var(--ok);box-shadow:0 0 0 3px rgba(111,191,115,.18)}
+  .led.warn{background:var(--warn);box-shadow:0 0 0 3px rgba(217,113,74,.18)}
+  .reload-btn{appearance:none;background:transparent;border:1px solid var(--line);color:var(--ink-dim);border-radius:6px;padding:3px 9px;cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:11.5px}
+  .reload-btn:hover{border-color:var(--macho);color:var(--macho)}
+  .chips{display:flex;flex-wrap:wrap;margin-top:12px;border:1px solid var(--line);border-radius:9px;overflow:hidden;background:var(--bg)}
+  .chip{flex:1 1 0;min-width:104px;padding:9px 14px;border-right:1px solid var(--line-soft)}
+  .chip:last-child{border-right:none}
+  .chip .k{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-faint)}
+  .chip .v{font-family:"Saira Condensed",sans-serif;font-weight:700;font-size:23px;line-height:1.1;margin-top:1px}
+  .chip .v small{font-size:12px;color:var(--ink-dim);font-weight:600}
+  .settings{display:flex;gap:12px 18px;flex-wrap:wrap;align-items:center;margin-top:12px;font-size:12.5px;color:var(--ink-dim)}
+  .seg{display:inline-flex;border:1px solid var(--line);border-radius:7px;overflow:hidden}
+  .seg button{appearance:none;border:0;background:transparent;color:var(--ink-dim);font-family:"IBM Plex Mono",monospace;font-size:12px;padding:6px 12px;cursor:pointer}
+  .seg button[aria-pressed="true"]{background:var(--macho);color:#1a1308;font-weight:600}
+  .legend{display:flex;gap:11px;flex-wrap:wrap;align-items:center;font-family:"IBM Plex Mono",monospace;font-size:11px}
+  .lg{display:inline-flex;align-items:center;gap:5px}
+  .sw{width:12px;height:12px;border-radius:3px;display:inline-block;border:1px solid rgba(0,0,0,.3)}
+  details.pesos{margin-left:auto}
+  details.pesos summary{cursor:pointer;font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--macho);list-style:none}
+  details.pesos summary::-webkit-details-marker{display:none}
+  .pesos-grid{display:flex;gap:9px;flex-wrap:wrap;margin-top:9px;padding:11px;background:var(--bg);border:1px solid var(--line);border-radius:8px}
+  .pw{display:inline-flex;flex-direction:column;gap:3px}
+  .pw label{font-size:10px;color:var(--ink-faint);font-family:"IBM Plex Mono",monospace}
+  .pw input{width:64px;background:var(--surface2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 7px;font-family:"IBM Plex Mono",monospace;font-size:12.5px;text-align:right}
+  .pw input:focus-visible{outline:2px solid var(--macho);outline-offset:-1px}
+  .layout{flex:1;display:grid;grid-template-columns:1fr 384px;min-height:0}
+  #map{height:100%;min-height:420px;background:#0d0a07}
+  .panel{border-left:1px solid var(--line);background:var(--surface);overflow-y:auto;padding:16px}
+  @media(max-width:860px){.layout{grid-template-columns:1fr;grid-auto-rows:min-content}#map{height:52vh}.panel{border-left:none;border-top:1px solid var(--line)}}
+  .detail{background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:15px;margin-bottom:16px}
+  .detail.empty{color:var(--ink-faint);text-align:center;padding:26px 15px;font-size:13px}
+  .dname{font-family:"Saira Condensed",sans-serif;font-weight:700;font-size:26px;text-transform:uppercase;line-height:1}
+  .darea{font-family:"IBM Plex Mono",monospace;color:var(--ink-dim);font-size:12.5px;margin-top:2px}
+  .dsel{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:13px}
+  .dsel label{font-size:10.5px;font-family:"IBM Plex Mono",monospace;text-transform:uppercase;letter-spacing:.07em;color:var(--ink-faint);display:block;margin-bottom:4px}
+  .dsel select{width:100%;background:var(--surface2);border:1px solid var(--line);color:var(--ink);border-radius:7px;padding:8px 9px;font-family:"IBM Plex Sans",sans-serif;font-size:13px}
+  .dsel select:focus-visible{outline:2px solid var(--macho);outline-offset:-1px}
+  table.cat{width:100%;border-collapse:collapse;margin-top:14px;font-size:13px}
+  table.cat th{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--ink-faint);text-align:right;padding:0 0 6px;font-weight:500}
+  table.cat th:first-child{text-align:left}
+  table.cat td{padding:4px 0;border-top:1px solid var(--line-soft)}
+  table.cat td:first-child{font-weight:500}
+  table.cat td.pz,table.cat td.ua{text-align:right;font-family:"IBM Plex Mono",monospace;color:var(--ink-dim);font-size:12px}
+  table.cat td.cab{text-align:right;width:62px}
+  table.cat input{width:58px;background:var(--surface2);border:1px solid var(--line);color:var(--ink);border-radius:6px;padding:5px 7px;font-family:"IBM Plex Mono",monospace;font-size:13px;text-align:right}
+  table.cat input:focus-visible{outline:2px solid var(--macho);outline-offset:-1px}
+  table.cat tr.tot td{border-top:1px solid var(--line);font-weight:700;font-family:"IBM Plex Mono",monospace;padding-top:7px}
+  table.cat tr.tot td.lbl{font-family:"Saira Condensed",sans-serif;font-size:15px}
+  .drow{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:13px}
+  .dbox{background:var(--surface2);border:1px solid var(--line-soft);border-radius:8px;padding:8px 11px}
+  .dbox .k{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.07em;text-transform:uppercase;color:var(--ink-faint)}
+  .dbox .v{font-family:"Saira Condensed",sans-serif;font-weight:700;font-size:20px;margin-top:1px}
+  .lst-head{display:flex;justify-content:space-between;align-items:center;margin:4px 2px 10px}
+  .lst-head h2{font-family:"Saira Condensed",sans-serif;font-weight:600;text-transform:uppercase;letter-spacing:.04em;font-size:16px;margin:0}
+  .lst-head .tot{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-dim)}
+  .lst{display:flex;flex-direction:column;gap:5px}
+  .lrow{display:grid;grid-template-columns:12px 1fr 52px 56px;gap:9px;align-items:center;padding:7px 9px;background:var(--bg2);border:1px solid var(--line-soft);border-radius:8px;cursor:pointer}
+  .lrow:hover{border-color:var(--macho)}
+  .lrow.sel{border-color:var(--macho);background:var(--surface2)}
+  .lrow .pin{width:11px;height:11px;border-radius:3px;border:1px solid rgba(0,0,0,.3)}
+  .lrow .nm{font-weight:600;font-size:13px}
+  .lrow .nm small{color:var(--ink-faint);font-family:"IBM Plex Mono",monospace;font-size:10.5px;font-weight:400;margin-left:5px}
+  .lrow .cb{font-family:"IBM Plex Mono",monospace;font-size:13px;text-align:right;font-weight:600}
+  .lrow .oc{font-family:"IBM Plex Mono",monospace;font-size:10.5px;color:var(--ink-dim);text-align:right;line-height:1.15}
+  .pfoot{margin-top:14px;padding-top:13px;border-top:1px solid var(--line);font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--ink-dim);line-height:1.8}
+  .pfoot b{color:var(--ink)}
+  .pasto-lbl{background:transparent !important;border:none !important;box-shadow:none !important;color:#fff;font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:10px;text-shadow:0 1px 3px #000,0 0 4px #000;padding:0 !important}
+  .leaflet-container{background:#0d0a07;font-family:"IBM Plex Sans",sans-serif}
+  @media (prefers-reduced-motion: reduce){*{transition:none !important}}
+</style>
+</head>
+<body>
+  <header>
+    <div class="htop">
+      <span class="eyebrow">Fazenda · Araguaína-TO</span>
+      <h1>Mapa de pastos</h1>
+      <div class="status"><span class="led" id="led"></span><span id="status-txt">valores em branco</span>
+        <button class="reload-btn" id="reload">↻ Recarregar gado.xlsx</button></div>
+    </div>
+    <div class="chips">
+      <div class="chip"><div class="k">Pastos</div><div class="v mono" id="c-n">31</div></div>
+      <div class="chip"><div class="k">Área total</div><div class="v mono" id="c-area">—<small> ha</small></div></div>
+      <div class="chip"><div class="k">Cabeças</div><div class="v mono" id="c-cab">0</div></div>
+      <div class="chip"><div class="k">UA total</div><div class="v mono" id="c-uat">0</div></div>
+      <div class="chip"><div class="k">Lotação geral</div><div class="v mono" id="c-ua">0<small> UA/ha</small></div></div>
+    </div>
+    <div class="settings">
+      <span>Colorir por:</span>
+      <div class="seg" role="group" aria-label="Colorir por">
+        <button id="cb-cond" aria-pressed="true">Condição</button>
+        <button id="cb-lot" aria-pressed="false">Lotação</button>
+      </div>
+      <div class="legend" id="legend"></div>
+      <details class="pesos">
+        <summary>⚙ Pesos por categoria (kg)</summary>
+        <div class="pesos-grid" id="pesos-grid"></div>
+      </details>
+    </div>
+  </header>
+  <div class="layout">
+    <div id="map"></div>
+    <div class="panel">
+      <div class="detail empty" id="detail">Clique num pasto no mapa ou na lista para lançar o gado, a condição e o capim.</div>
+      <div class="lst-head"><h2>Pastos</h2><span class="tot" id="lst-tot">0 cab</span></div>
+      <div class="lst" id="lst"></div>
+      <div class="pfoot" id="pfoot"></div>
+    </div>
+  </div>
+<script>
+const PASTOS = [{"id":"P01","name":"P01","short":"P01","area":5.3,"pts":[[-7.2514308,-48.9421991],[-7.2510823,-48.9419983],[-7.251123,-48.9419203],[-7.2504873,-48.9415526],[-7.248637,-48.9421123],[-7.2506191,-48.944629],[-7.2514308,-48.9421991]]},{"id":"P02","name":"P02","short":"P02","area":11.9,"pts":[[-7.250486,-48.9415525],[-7.2506988,-48.9414419],[-7.2506729,-48.9414085],[-7.2507024,-48.9412833],[-7.2506677,-48.9411297],[-7.2507455,-48.9408821],[-7.2508139,-48.9407429],[-7.2502854,-48.9382566],[-7.2496984,-48.9383718],[-7.2489628,-48.9385388],[-7.246836,-48.9396671],[-7.248637,-48.9421123],[-7.250486,-48.9415525]]},{"id":"P03","name":"P03","short":"P03","area":46.6,"pts":[[-7.2504577,-48.9449104],[-7.2506191,-48.944629],[-7.248637,-48.9421123],[-7.246836,-48.9396671],[-7.2463407,-48.939239],[-7.2459303,-48.9395226],[-7.2454775,-48.939125],[-7.2447512,-48.9388869],[-7.2440204,-48.9382198],[-7.2428185,-48.938004],[-7.2424202,-48.9384345],[-7.2420943,-48.9384606],[-7.241745,-48.9383408],[-7.2401287,-48.9397971],[-7.2428383,-48.943243],[-7.2495553,-48.9452766],[-7.2504577,-48.9449104]]},{"id":"P04","name":"P04","short":"P04","area":58.2,"pts":[[-7.2495553,-48.9452766],[-7.2450515,-48.9468813],[-7.2431546,-48.9492255],[-7.2362582,-48.9434992],[-7.2401287,-48.9397971],[-7.2428383,-48.943243],[-7.2495553,-48.9452766]]},{"id":"P05","name":"P05","short":"P05","area":73.2,"pts":[[-7.2503166,-48.9551987],[-7.2431728,-48.9492436],[-7.2450878,-48.9469174],[-7.2505213,-48.9449735],[-7.2539452,-48.9506301],[-7.2503166,-48.9551987]]},{"id":"P06","name":"P06","short":"P06","area":32.0,"pts":[[-7.2565691,-48.9473264],[-7.2550283,-48.9420923],[-7.2535223,-48.9425123],[-7.2525788,-48.9423589],[-7.2524307,-48.9432179],[-7.2521678,-48.9435328],[-7.2520447,-48.9463625],[-7.2514811,-48.9465582],[-7.2539452,-48.9506301],[-7.2565691,-48.9473264]]},{"id":"P06-Cav","name":"P06 Cavalos","short":"Cav","area":6.3,"pts":[[-7.2525788,-48.9423589],[-7.2515042,-48.9421477],[-7.2509689,-48.9436912],[-7.2506627,-48.9446468],[-7.2505229,-48.9449773],[-7.2514803,-48.9465593],[-7.252046,-48.9463606],[-7.252169,-48.9435311],[-7.25243,-48.9432179],[-7.2525788,-48.9423589]]},{"id":"P07","name":"P07","short":"P07","area":20.4,"pts":[[-7.2565691,-48.9473264],[-7.2550283,-48.9420923],[-7.2592727,-48.9410952],[-7.2600311,-48.9428843],[-7.2565691,-48.9473264]]},{"id":"P08","name":"P08","short":"P08","area":17.7,"pts":[[-7.2511732,-48.9412045],[-7.2522172,-48.941831],[-7.2529227,-48.9422648],[-7.2531759,-48.9422818],[-7.2551261,-48.9418425],[-7.2553123,-48.938973],[-7.2541616,-48.9383781],[-7.2534614,-48.9384246],[-7.2533532,-48.9385214],[-7.2529921,-48.938942],[-7.2525723,-48.9389903],[-7.2508848,-48.9385183],[-7.2503432,-48.9385251],[-7.2508151,-48.9407431],[-7.2511056,-48.9408736],[-7.2511732,-48.9412045]]},{"id":"P08A","name":"P08A","short":"P08A","area":18.7,"pts":[[-7.2599311,-48.9407573],[-7.2615525,-48.9394824],[-7.2631383,-48.9382374],[-7.2613445,-48.9375949],[-7.2604801,-48.9380439],[-7.2594708,-48.9379345],[-7.2590492,-48.9379814],[-7.2586667,-48.9383504],[-7.2586579,-48.9393111],[-7.2580728,-48.9401077],[-7.2571853,-48.9398809],[-7.2568875,-48.9396127],[-7.2553123,-48.938973],[-7.2551068,-48.9418277],[-7.2599311,-48.9407573]]},{"id":"P09","name":"P09","short":"P09","area":43.6,"pts":[[-7.2630624,-48.951599],[-7.2565691,-48.9473264],[-7.2600311,-48.9428843],[-7.2614568,-48.9462819],[-7.2634941,-48.9470059],[-7.2667808,-48.9481408],[-7.2630624,-48.951599]]},{"id":"P10","name":"P10","short":"P10","area":32.7,"pts":[[-7.2634941,-48.9470059],[-7.2614568,-48.9462819],[-7.2600311,-48.9428843],[-7.2592727,-48.9410952],[-7.2600308,-48.9408111],[-7.261544,-48.9395911],[-7.2649256,-48.9417213],[-7.2656499,-48.9419625],[-7.2634941,-48.9470059]]},{"id":"P11","name":"P11","short":"P11","area":34.3,"pts":[[-7.2667808,-48.9481408],[-7.2634941,-48.9470059],[-7.2656499,-48.9419625],[-7.2677126,-48.9422881],[-7.2705237,-48.9422119],[-7.271537,-48.9423793],[-7.2679331,-48.9470673],[-7.2667808,-48.9481408]]},{"id":"P12","name":"P12","short":"P12","area":48.0,"pts":[[-7.2684342,-48.9551337],[-7.2630624,-48.951599],[-7.2667808,-48.9481408],[-7.2679331,-48.9470673],[-7.2726552,-48.9497437],[-7.2684342,-48.9551337]]},{"id":"P13","name":"P13","short":"P13","area":48.0,"pts":[[-7.2726552,-48.9497437],[-7.2679331,-48.9470673],[-7.271537,-48.9423793],[-7.278033,-48.9435267],[-7.2726552,-48.9497437]]},{"id":"P14","name":"P14","short":"P14","area":48.3,"pts":[[-7.2722748,-48.9576555],[-7.2732201,-48.9569438],[-7.274658,-48.9567751],[-7.2759929,-48.9553989],[-7.2766819,-48.9541206],[-7.2771819,-48.9525122],[-7.2774582,-48.9525094],[-7.2726552,-48.9497437],[-7.2684342,-48.9551337],[-7.2722748,-48.9576555]]},{"id":"P15","name":"P15","short":"P15","area":48.9,"pts":[[-7.277355,-48.9518853],[-7.2782656,-48.951153],[-7.2780596,-48.9505793],[-7.2775652,-48.9502587],[-7.2767366,-48.9503369],[-7.2769308,-48.9497671],[-7.275873,-48.94961],[-7.2755375,-48.9493381],[-7.2759476,-48.9488291],[-7.2759498,-48.9481741],[-7.27645,-48.9481362],[-7.2767558,-48.9476798],[-7.2785382,-48.9477324],[-7.2789764,-48.9475202],[-7.2791749,-48.9478207],[-7.2800856,-48.9476632],[-7.2805912,-48.947969],[-7.2803206,-48.9482034],[-7.2805332,-48.9484665],[-7.2803921,-48.9487746],[-7.2814567,-48.9489379],[-7.2814065,-48.9485312],[-7.2822023,-48.9483374],[-7.2824757,-48.9485099],[-7.2826552,-48.9482204],[-7.2820411,-48.9479552],[-7.2826024,-48.9474103],[-7.2827971,-48.9475954],[-7.2829714,-48.9473501],[-7.2833757,-48.947495],[-7.28263,-48.9445288],[-7.2823938,-48.9442673],[-7.278033,-48.9435267],[-7.2726552,-48.9497437],[-7.2774602,-48.95251],[-7.277355,-48.9518853]]},{"id":"P16","name":"P16","short":"P16","area":51.6,"pts":[[-7.284227,-48.949827],[-7.2861129,-48.9510316],[-7.291736,-48.9510694],[-7.2929531,-48.9503305],[-7.2934391,-48.9498394],[-7.2935335,-48.9467425],[-7.2878642,-48.9465058],[-7.2871237,-48.9473324],[-7.284969,-48.9451399],[-7.2844601,-48.9454168],[-7.2834097,-48.947015],[-7.284227,-48.949827]]},{"id":"P17","name":"P17","short":"P17","area":18.0,"pts":[[-7.2897074,-48.9542566],[-7.2903158,-48.9548514],[-7.2920088,-48.9514213],[-7.2930356,-48.9505837],[-7.2929719,-48.9504844],[-7.2921515,-48.950977],[-7.2913122,-48.9512977],[-7.2860773,-48.9511585],[-7.2840371,-48.9498188],[-7.2838542,-48.9493398],[-7.2837693,-48.9486121],[-7.2836741,-48.9482846],[-7.2822624,-48.9506573],[-7.2829669,-48.951085],[-7.2858527,-48.9514764],[-7.288871,-48.9525854],[-7.2891974,-48.953795],[-7.2897074,-48.9542566]]},{"id":"P18","name":"P18","short":"P18","area":37.4,"pts":[[-7.2878633,-48.967918],[-7.284576,-48.965755],[-7.2863245,-48.963869],[-7.2879426,-48.9638435],[-7.2887834,-48.9618388],[-7.2900701,-48.9605111],[-7.2947349,-48.9604991],[-7.2878633,-48.967918]]},{"id":"P18A","name":"P18A","short":"P18A","area":33.4,"pts":[[-7.2947349,-48.9604991],[-7.2900701,-48.9605111],[-7.2904761,-48.9583273],[-7.2906364,-48.9557915],[-7.2903158,-48.9548514],[-7.2920088,-48.9514213],[-7.2930356,-48.9505837],[-7.2929719,-48.9504844],[-7.293053,-48.9504206],[-7.2931343,-48.9504112],[-7.2931803,-48.9506011],[-7.2934335,-48.950609],[-7.2933241,-48.9544031],[-7.2937386,-48.9560943],[-7.2935621,-48.9570367],[-7.2935326,-48.9585217],[-7.2947349,-48.9604991]]},{"id":"P19","name":"P19","short":"P19","area":52.9,"pts":[[-7.2878633,-48.967918],[-7.2947349,-48.9604991],[-7.2966869,-48.9623554],[-7.2978505,-48.9637807],[-7.2916023,-48.9703783],[-7.2878633,-48.967918]]},{"id":"P20","name":"P20","short":"P20","area":50.8,"pts":[[-7.2916023,-48.9703783],[-7.2978505,-48.9637807],[-7.3002129,-48.9644219],[-7.3006479,-48.9646553],[-7.3015337,-48.9654088],[-7.2956691,-48.9730544],[-7.2916023,-48.9703783]]},{"id":"P21","name":"P21","short":"P21","area":45.0,"pts":[[-7.3022974,-48.9635581],[-7.3012616,-48.9615936],[-7.3020044,-48.9609985],[-7.3005058,-48.9602064],[-7.2995701,-48.9591632],[-7.2997457,-48.9588951],[-7.2983489,-48.9574826],[-7.2976744,-48.9579699],[-7.2956146,-48.9562739],[-7.2936324,-48.9585937],[-7.2948112,-48.9604092],[-7.2967409,-48.9622918],[-7.2979132,-48.9636627],[-7.3002305,-48.9643222],[-7.3007199,-48.9645825],[-7.3014094,-48.9651408],[-7.3022974,-48.9635581]]},{"id":"P21A","name":"P21A","short":"P21A","area":25.8,"pts":[[-7.2952024,-48.9559247],[-7.2956146,-48.9562739],[-7.2936324,-48.9585937],[-7.293697,-48.9568912],[-7.2938923,-48.9560936],[-7.2934685,-48.95433],[-7.2935745,-48.9498026],[-7.2987417,-48.952957],[-7.2952024,-48.9559247]]},{"id":"P22","name":"P22","short":"P22","area":34.9,"pts":[[-7.2987417,-48.952957],[-7.2935745,-48.9498026],[-7.2937795,-48.9451841],[-7.2983985,-48.9470463],[-7.2996628,-48.9520277],[-7.2987417,-48.952957]]},{"id":"P22A","name":"P22A","short":"P22A","area":30.9,"pts":[[-7.2996628,-48.9520277],[-7.2983985,-48.9470463],[-7.3038363,-48.9441061],[-7.3047274,-48.9452428],[-7.3042851,-48.9473635],[-7.2996628,-48.9520277]]},{"id":"P23","name":"P23","short":"P23","area":62.7,"pts":[[-7.3038363,-48.9441061],[-7.299006,-48.9397277],[-7.2980746,-48.9394835],[-7.2965684,-48.9394553],[-7.2950032,-48.9407343],[-7.2944664,-48.9404316],[-7.2931731,-48.9400771],[-7.2925573,-48.9400434],[-7.2935492,-48.9419336],[-7.2938293,-48.9429173],[-7.2937739,-48.9451798],[-7.2983985,-48.9470463],[-7.3038363,-48.9441061]]},{"id":"P24","name":"P24","short":"P24","area":36.9,"pts":[[-7.2936872,-48.9427762],[-7.2933486,-48.9418633],[-7.2918601,-48.9386017],[-7.2902684,-48.9384551],[-7.2891736,-48.9394865],[-7.2893156,-48.9404761],[-7.2896978,-48.9410063],[-7.2896101,-48.9418542],[-7.2894836,-48.9424384],[-7.2901405,-48.9429795],[-7.2904924,-48.9429314],[-7.2908602,-48.9437036],[-7.289424,-48.9445167],[-7.2894879,-48.9452622],[-7.2887559,-48.9456907],[-7.2878424,-48.9452732],[-7.2878642,-48.9465058],[-7.2935335,-48.9467425],[-7.2936872,-48.9427762]]},{"id":"P25","name":"P25","short":"P25","area":130.0,"pts":[[-7.2731653,-48.9259268],[-7.279351,-48.9183847],[-7.2754807,-48.9126967],[-7.2729514,-48.9106119],[-7.2714553,-48.9110061],[-7.2710312,-48.9127262],[-7.2696143,-48.9156183],[-7.268298,-48.9179029],[-7.2674172,-48.9190215],[-7.2663763,-48.9208687],[-7.2731653,-48.9259268]]},{"id":"Enfermaria","name":"Enfermaria","short":"Enf","area":0.2,"pts":[[-7.2512576,-48.9416624],[-7.2507688,-48.9414078],[-7.2504848,-48.9415522],[-7.2511244,-48.9419212],[-7.2512576,-48.9416624]]}];
+(function(){
+  "use strict";
+  const CATS=[
+    {id:'vacas',label:'Vacas',w:450},{id:'novilhas',label:'Novilhas',w:300},
+    {id:'bezerras',label:'Bezerras',w:220},{id:'bza_mam',label:'Bza. mamando',w:120},
+    {id:'bzo_mam',label:'Bzo. mamando',w:120},{id:'touros',label:'Touros',w:600}
+  ];
+  const COND=[
+    {id:'Bom',color:'#5fa85a'},{id:'Regular',color:'#d9b53a'},{id:'Ruim',color:'#d2553f'},
+    {id:'Vedado',color:'#4fa89e'},{id:'Em formação',color:'#9b7fb0'}
+  ];
+  const GRAY='#6b6055';
+  const CAPINS=['Marandu','Decumbens','Mombaça','Tanzânia','Massai','Humidícola','Andropógon','Outro'];
+  const LOT=[['vazio',GRAY,0,0],['<1',' #5fa85a'.trim(),0,1],['1–2','#b8b13f',1,2],['2–3','#e0883a',2,3],['>3','#d2553f',3,1e9]];
+
+  const state={weights:{},colorBy:'cond',selected:null,p:{}};
+  CATS.forEach(c=>state.weights[c.id]=c.w);
+  PASTOS.forEach(p=>{ state.p[p.id]={cond:'',capim:'',counts:Object.fromEntries(CATS.map(c=>[c.id,0]))}; });
+  const P=id=>PASTOS.find(p=>p.id===id);
+  const nInt=v=>Math.round(v).toLocaleString('pt-BR');
+  const n1=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:1,maximumFractionDigits:1});
+  const n2=v=>v.toLocaleString('pt-BR',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+  const headOf=id=>CATS.reduce((a,c)=>a+(state.p[id].counts[c.id]||0),0);
+  const uaOf=id=>CATS.reduce((a,c)=>a+(state.p[id].counts[c.id]||0)*(state.weights[c.id]||0),0)/450;
+  const condColor=id=>{const c=COND.find(x=>x.id===state.p[id].cond);return c?c.color:GRAY;};
+  function lotColor(id){const p=P(id);const u=p.area?uaOf(id)/p.area:0;if(headOf(id)<=0)return GRAY;
+    if(u<1)return'#5fa85a';if(u<2)return'#b8b13f';if(u<3)return'#e0883a';return'#d2553f';}
+  const colorOf=id=>state.colorBy==='cond'?condColor(id):lotColor(id);
+
+  // map
+  const map=L.map('map',{zoomControl:true});
+  const sat=L.tileLayer('https://server.arcgisonline.com/ArcGIS/rest/services/World_Imagery/MapServer/tile/{z}/{y}/{x}',{maxZoom:19,attribution:'Imagery &copy; Esri'});
+  const osm=L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png',{maxZoom:19,attribution:'&copy; OpenStreetMap'});
+  sat.addTo(map); L.control.layers({'Satélite':sat,'Mapa':osm},null,{position:'topright'}).addTo(map);
+  const layers={};
+  PASTOS.forEach(p=>{
+    const poly=L.polygon(p.pts,{color:'#1a1308',weight:1.4,fillColor:colorOf(p.id),fillOpacity:.55}).addTo(map)
+      .bindTooltip(p.short,{permanent:true,direction:'center',className:'pasto-lbl'});
+    poly.on('click',()=>select(p.id)); layers[p.id]=poly;
+  });
+  map.fitBounds(L.featureGroup(Object.values(layers)).getBounds(),{padding:[20,20]});
+
+  function restyle(){PASTOS.forEach(p=>{const s=state.selected===p.id;
+    layers[p.id].setStyle({fillColor:colorOf(p.id),fillOpacity:s?.74:.55,color:s?'#fff':'#1a1308',weight:s?3:1.4});});}
+
+  function renderLegend(){
+    const el=document.getElementById('legend');
+    if(state.colorBy==='cond'){
+      el.innerHTML=COND.map(c=>'<span class="lg"><span class="sw" style="background:'+c.color+'"></span>'+c.id+'</span>').join('')
+        +'<span class="lg"><span class="sw" style="background:'+GRAY+'"></span>s/ info</span>';
+    }else{
+      el.innerHTML='<span class="lg"><span class="sw" style="background:'+GRAY+'"></span>vazio</span>'
+        +'<span class="lg"><span class="sw" style="background:#5fa85a"></span>&lt;1</span>'
+        +'<span class="lg"><span class="sw" style="background:#b8b13f"></span>1–2</span>'
+        +'<span class="lg"><span class="sw" style="background:#e0883a"></span>2–3</span>'
+        +'<span class="lg"><span class="sw" style="background:#d2553f"></span>&gt;3 UA/ha</span>';
+    }
+  }
+
+  function select(id){state.selected=id;restyle();renderDetail();renderList();layers[id].bringToFront();}
+
+  function renderDetail(){
+    const el=document.getElementById('detail');
+    if(!state.selected){el.className='detail empty';el.textContent='Clique num pasto no mapa ou na lista para lançar o gado, a condição e o capim.';return;}
+    const p=P(state.selected),d=state.p[p.id];
+    const condOpts='<option value="">— condição —</option>'+COND.map(c=>'<option'+(d.cond===c.id?' selected':'')+'>'+c.id+'</option>').join('');
+    const capOpts='<option value="">— capim —</option>'+CAPINS.map(c=>'<option'+(d.capim===c?' selected':'')+'>'+c+'</option>').join('');
+    let rows=CATS.map(c=>'<tr><td>'+c.label+'</td><td class="pz">'+nInt(state.weights[c.id])+'</td>'
+      +'<td class="cab"><input type="number" inputmode="numeric" min="0" step="1" data-cat="'+c.id+'" value="'+(d.counts[c.id]||0)+'"></td>'
+      +'<td class="ua" data-ua="'+c.id+'">'+n1((d.counts[c.id]||0)*(state.weights[c.id]||0)/450)+'</td></tr>').join('');
+    el.className='detail';
+    el.innerHTML='<div class="dname">'+p.name+'</div><div class="darea">'+n1(p.area)+' ha</div>'
+      +'<div class="dsel"><div><label>Condição do pasto</label><select id="d-cond">'+condOpts+'</select></div>'
+      +'<div><label>Tipo de capim</label><select id="d-capim">'+capOpts+'</select></div></div>'
+      +'<table class="cat"><tr><th>Categoria</th><th>Peso</th><th>Cab</th><th>UA</th></tr>'+rows
+      +'<tr class="tot"><td class="lbl">Total</td><td></td><td class="cab" id="t-head" style="text-align:right;padding-right:7px"></td><td class="ua" id="t-ua"></td></tr></table>'
+      +'<div class="drow"><div class="dbox"><div class="k">Cab/ha</div><div class="v" id="t-cabha"></div></div>'
+      +'<div class="dbox"><div class="k">UA/ha</div><div class="v" id="t-uaha"></div></div></div>';
+    document.getElementById('d-cond').addEventListener('change',e=>{d.cond=e.target.value;restyle();renderListRow(p.id);});
+    document.getElementById('d-capim').addEventListener('change',e=>{d.capim=e.target.value;});
+    el.querySelectorAll('input[data-cat]').forEach(inp=>inp.addEventListener('input',e=>{
+      let v=parseInt(e.target.value,10);if(isNaN(v)||v<0)v=0;d.counts[e.target.dataset.cat]=v;
+      updateDetailMetrics();restyle();renderListRow(p.id);totals();
+    }));
+    updateDetailMetrics();
+  }
+  function updateDetailMetrics(){
+    if(!state.selected)return;const p=P(state.selected),d=state.p[p.id];
+    CATS.forEach(c=>{const cell=document.querySelector('[data-ua="'+c.id+'"]');if(cell)cell.textContent=n1((d.counts[c.id]||0)*(state.weights[c.id]||0)/450);});
+    const h=headOf(p.id),u=uaOf(p.id);
+    const th=document.getElementById('t-head'),tu=document.getElementById('t-ua'),ch=document.getElementById('t-cabha'),uh=document.getElementById('t-uaha');
+    if(th)th.textContent=nInt(h);if(tu)tu.textContent=n1(u);
+    if(ch)ch.textContent=n2(p.area?h/p.area:0);if(uh)uh.textContent=n2(p.area?u/p.area:0);
+  }
+
+  function lrowHTML(p){const h=headOf(p.id),u=uaOf(p.id),uaha=p.area?u/p.area:0;
+    return '<span class="pin" style="background:'+colorOf(p.id)+'"></span>'
+      +'<span class="nm">'+p.short+'<small>'+n1(p.area)+'ha</small></span>'
+      +'<span class="cb">'+(h>0?nInt(h):'—')+'</span>'
+      +'<span class="oc">'+(h>0?n2(uaha)+'<br>UA/ha':'')+'</span>';}
+  function renderList(){
+    const lst=document.getElementById('lst');
+    lst.innerHTML=PASTOS.map(p=>'<div class="lrow'+(state.selected===p.id?' sel':'')+'" data-id="'+p.id+'">'+lrowHTML(p)+'</div>').join('');
+    lst.querySelectorAll('.lrow').forEach(r=>r.addEventListener('click',()=>{const id=r.dataset.id;select(id);map.panTo(layers[id].getBounds().getCenter());}));
+  }
+  function renderListRow(id){const r=document.querySelector('.lrow[data-id="'+id+'"]');if(r){r.innerHTML=lrowHTML(P(id));r.classList.toggle('sel',state.selected===id);}}
+
+  function totals(){
+    const area=PASTOS.reduce((a,p)=>a+(p.area||0),0);
+    const cab=PASTOS.reduce((a,p)=>a+headOf(p.id),0);
+    const ua=PASTOS.reduce((a,p)=>a+uaOf(p.id),0);
+    const uaha=area?ua/area:0;
+    document.getElementById('c-area').innerHTML=nInt(area)+'<small> ha</small>';
+    document.getElementById('c-cab').textContent=nInt(cab);
+    document.getElementById('c-uat').textContent=nInt(ua);
+    document.getElementById('c-ua').innerHTML=n2(uaha)+'<small> UA/ha</small>';
+    document.getElementById('c-n').textContent=PASTOS.length;
+    document.getElementById('lst-tot').textContent=nInt(cab)+' cab';
+    const byCat=CATS.map(c=>{const s=PASTOS.reduce((a,p)=>a+(state.p[p.id].counts[c.id]||0),0);return s>0?c.label+' '+nInt(s):null;}).filter(Boolean);
+    document.getElementById('pfoot').innerHTML='<b>'+PASTOS.length+'</b> pastos · <b>'+nInt(area)+' ha</b> · <b>'+nInt(cab)+'</b> cabeças · <b>'+nInt(ua)+'</b> UA · lotação geral <b>'+n2(uaha)+' UA/ha</b>'
+      +(byCat.length?'<br>'+byCat.join(' · '):'');
+  }
+
+  function buildPesos(){
+    document.getElementById('pesos-grid').innerHTML=CATS.map(c=>'<span class="pw"><label>'+c.label+'</label><input type="number" inputmode="numeric" min="1" step="5" data-w="'+c.id+'" value="'+state.weights[c.id]+'"></span>').join('');
+    document.querySelectorAll('input[data-w]').forEach(inp=>inp.addEventListener('input',e=>{
+      let v=parseFloat(e.target.value);if(isNaN(v)||v<=0)return;state.weights[e.target.dataset.w]=v;
+      restyle();updateDetailMetrics();renderList();totals();
+      const cell=document.querySelector('#detail [data-ua]');// refresh peso cells in detail
+      if(state.selected){const p=P(state.selected);document.querySelectorAll('#detail table.cat td.pz').forEach((td,i)=>{td.textContent=nInt(state.weights[CATS[i].id]);});}
+    }));
+  }
+
+  // load gado.xlsx
+  function setStatus(kind,lm){const led=document.getElementById('led'),txt=document.getElementById('status-txt');
+    led.className='led'+(kind==='ok'?' ok':kind==='fallback'?' warn':'');
+    if(kind==='loading')txt.textContent='carregando gado.xlsx…';
+    else if(kind==='ok'){let w='agora';if(lm){const d=new Date(lm);if(!isNaN(d))w=d.toLocaleString('pt-BR',{day:'2-digit',month:'2-digit',year:'numeric',hour:'2-digit',minute:'2-digit'});}txt.textContent='gado.xlsx · '+w;}
+    else txt.textContent='sem gado.xlsx — lance aqui ou adicione o arquivo';}
+  async function loadData(){
+    try{
+      setStatus('loading');
+      const res=await fetch('gado.xlsx?t='+Date.now(),{cache:'no-store'});
+      if(!res.ok)throw new Error('http '+res.status);
+      const lm=res.headers.get('Last-Modified');
+      const wb=XLSX.read(await res.arrayBuffer(),{type:'array'});
+      if(wb.Sheets['Pesos']){XLSX.utils.sheet_to_json(wb.Sheets['Pesos']).forEach(r=>{const c=String(r.categoria||'').trim();if(c in state.weights){const v=parseFloat(r.peso_kg);if(!isNaN(v)&&v>0)state.weights[c]=v;}});}
+      if(wb.Sheets['Gado']){XLSX.utils.sheet_to_json(wb.Sheets['Gado']).forEach(r=>{const id=String(r.pasto||'').trim();if(!(id in state.p))return;
+        if(r.condicao!=null)state.p[id].cond=String(r.condicao).trim();
+        if(r.capim!=null)state.p[id].capim=String(r.capim).trim();
+        CATS.forEach(c=>{if(r[c.id]!=null){const v=parseInt(r[c.id],10);state.p[id].counts[c.id]=isNaN(v)?0:v;}});
+      });}
+      buildPesos();restyle();renderDetail();renderList();totals();setStatus('ok',lm);
+    }catch(e){setStatus('fallback');restyle();renderList();totals();}
+  }
+
+  // settings
+  document.getElementById('cb-cond').addEventListener('click',()=>{state.colorBy='cond';document.getElementById('cb-cond').setAttribute('aria-pressed','true');document.getElementById('cb-lot').setAttribute('aria-pressed','false');renderLegend();restyle();renderList();});
+  document.getElementById('cb-lot').addEventListener('click',()=>{state.colorBy='lot';document.getElementById('cb-lot').setAttribute('aria-pressed','true');document.getElementById('cb-cond').setAttribute('aria-pressed','false');renderLegend();restyle();renderList();});
+  document.getElementById('reload').addEventListener('click',loadData);
+
+  // init
+  renderLegend();buildPesos();renderList();totals();loadData();
+})();
+</script>
+</body>
+</html>
